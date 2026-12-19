@@ -1,9 +1,9 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const geminiHandler = require('./api/gemini.js');
+const geminiHandler = require('../api/gemini.js');
 
-const root = __dirname;
+const root = path.resolve(__dirname, '..');
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
