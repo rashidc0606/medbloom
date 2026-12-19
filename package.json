@@ -1,0 +1,11 @@
+{
+  "name": "medbloom",
+  "private": true,
+  "description": "MedBloom — Bachelor of Nursing (Honours) study hub",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
