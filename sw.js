@@ -1,4 +1,4 @@
-const CACHE = 'medbloom-shell-v11';
+const CACHE = 'medbloom-shell-v12';
 const ASSETS = [
   '/',
   '/index.html',
@@ -19,9 +19,12 @@ self.addEventListener('install', (event) => {
     const cache = await caches.open(CACHE);
     await Promise.all(ASSETS.map(async (url) => {
       try {
-        await cache.add(url);
+        const res = await fetch(new Request(url, { cache: 'no-store' }));
+        if (res && res.ok && res.type === 'basic') {
+          await cache.put(url, res);
+        }
       } catch (err) {
-        // A missing optional icon should not block the app shell.
+        // A missing optional asset should not block the app shell.
       }
     }));
     await self.skipWaiting();
@@ -36,19 +39,26 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
+function isFreshFirstRequest(req, url) {
+  if (req.mode === 'navigate') return true;
+  return /\.(html|js|css|json)$/i.test(url.pathname) || url.pathname === '/';
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
-  event.respondWith(networkFirst(req));
+  event.respondWith(isFreshFirstRequest(req, url) ? networkFirst(req, true) : networkFirst(req, false));
 });
 
-async function networkFirst(req) {
+async function networkFirst(req, bypassHttpCache) {
   const cache = await caches.open(CACHE);
   try {
-    const fresh = await fetch(req);
+    const fresh = bypassHttpCache
+      ? await fetch(req, { cache: 'no-store' })
+      : await fetch(req);
     if (fresh && fresh.ok && fresh.type === 'basic') cache.put(req, fresh.clone());
     return fresh;
   } catch (err) {

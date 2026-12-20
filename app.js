@@ -353,7 +353,25 @@ function repair(raw) {
   };
 }
 
+function purgeLegacyApiKeys() {
+  try {
+    ['medbloom.geminiKey', 'medbloom.apiKey', 'geminiKey', 'gemini_api_key', 'GEMINI_API_KEY'].forEach((k) => {
+      localStorage.removeItem(k);
+    });
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && ('geminiKey' in parsed || 'apiKey' in parsed)) {
+        delete parsed.geminiKey;
+        delete parsed.apiKey;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+      }
+    }
+  } catch (err) {}
+}
+
 function loadData() {
+  purgeLegacyApiKeys();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultData();
@@ -2511,8 +2529,20 @@ function bind() {
     if (state.view === 'home' || state.drawer) render();
   });
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').then(() => {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let refreshed = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !refreshed) {
+        refreshed = true;
+        window.location.reload();
+      }
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       state.swReady = true;
+      reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) reg.update().catch(() => {});
+      });
     }).catch(() => {});
   }
   initScrollProgress();
