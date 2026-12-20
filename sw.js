@@ -1,4 +1,4 @@
-const CACHE = 'medbloom-shell-v10';
+const CACHE = 'medbloom-shell-v11';
 const ASSETS = [
   '/',
   '/index.html',

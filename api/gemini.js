@@ -1,4 +1,4 @@
-const MODEL = 'gemini-2.5-flash';
+const MODEL = 'gemini-3.5-flash-lite';
 
 async function callGemini(key, prompt, jsonMode) {
   const generationConfig = {
@@ -8,10 +8,13 @@ async function callGemini(key, prompt, jsonMode) {
   if (jsonMode) generationConfig.responseMimeType = 'application/json';
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(key)}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': key
+      },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig
@@ -36,10 +39,10 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY || '').trim();
   if (!key) {
     return res.status(500).json({
-      error: 'GEMINI_API_KEY is not set on the server. Add it in Vercel project settings, or save a key in MedBloom Settings for local use.'
+      error: 'GEMINI_API_KEY is not set on the server. Add it in Vercel project settings.'
     });
   }
 

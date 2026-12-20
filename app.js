@@ -138,7 +138,6 @@ const state = {
   toasts: [],
   libraryQuery: '',
   refFilter: 'all',
-  keyDraft: '',
   installReady: false,
   installDismissed: false,
   timer: {
@@ -272,7 +271,6 @@ function defaultData() {
     version: 1,
     examDate: isoInDays(120),
     lastSubjectId: subject.id,
-    geminiKey: '',
     streak: { count: 0, lastDate: '' },
     pomodoroCount: 0,
     pomodoroDate: '',
@@ -345,7 +343,6 @@ function repair(raw) {
     version: 1,
     examDate: typeof source.examDate === 'string' ? source.examDate : '',
     lastSubjectId: source.lastSubjectId || '',
-    geminiKey: source.geminiKey || '',
     streak: {
       count: Number.isFinite(Number(rawStreak.count)) ? Math.max(0, Math.floor(Number(rawStreak.count))) : 0,
       lastDate: typeof rawStreak.lastDate === 'string' ? rawStreak.lastDate : ''
@@ -625,40 +622,25 @@ function parseModelJson(text) {
 function friendlyAiError(err) {
   const message = err && err.message ? err.message : 'Something went wrong.';
   if (/failed to fetch|networkerror|load failed/i.test(message)) {
-    return 'Could not reach Gemini. Check your connection. On this preview, add a Gemini API key in Settings.';
+    return 'Could not reach the AI service. Check your connection and try again.';
   }
   return message;
 }
 
-async function geminiText(prompt, jsonMode = true) {
-  const key = (state.data.geminiKey || '').trim();
-  const generationConfig = { temperature: 0.4, maxOutputTokens: 8192 };
-  if (jsonMode) generationConfig.responseMimeType = 'application/json';
-  const payload = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig };
+async function geminiText(prompt) {
   const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(55000) : undefined;
-  let response;
-  if (key) {
-    response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal
-    });
-  } else {
-    response = await fetch('/api/gemini', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt }),
-      signal
-    });
-  }
+  const response = await fetch('/api/gemini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt }),
+    signal
+  });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (!key && response.status === 404) {
-      throw new Error('Add a Gemini API key in Settings to use AI on this preview. On Vercel, set GEMINI_API_KEY.');
+    if (response.status === 404) {
+      throw new Error('The AI service (/api/gemini) is unavailable right now. Please try again later.');
     }
     const message = data.error?.message || data.error || response.statusText || 'Request failed';
-    if (key && jsonMode && response.status === 400) return geminiText(prompt, false);
     throw new Error(typeof message === 'string' ? message : 'Gemini request failed.');
   }
   if (typeof data.text === 'string' && data.text.trim()) return data.text;
@@ -1302,17 +1284,7 @@ function drawerHtml() {
     <aside class="modal drawer" data-action="stop" role="dialog" aria-labelledby="settingsTitle">
       <div class="split"><h2 id="settingsTitle">Settings</h2><button class="icon-btn" data-action="close-drawer" aria-label="Close settings">✕</button></div>
       <div class="row" style="margin:8px 0 12px">${offlinePill}</div>
-      <p class="muted">Your study data stays in this browser. The Gemini key is saved only on this device and is left out of backups.</p>
-      <div class="field"><label for="geminiKey">Gemini API key for local preview</label>
-        <input id="geminiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..." value="${esc(state.keyDraft)}">
-      </div>
-      <div class="actions">
-        <button class="btn btn-primary" data-action="save-key">Save key</button>
-        <button class="btn btn-ghost" data-action="test-key">Test key</button>
-        <button class="btn btn-ghost" data-action="toggle-key">Show</button>
-        <button class="btn btn-danger btn-sm" data-action="clear-key">Remove</button>
-      </div>
-      <p class="disclaimer">Deployed on Vercel, MedBloom calls <code>/api/gemini</code> with the <code>GEMINI_API_KEY</code> environment variable and model <code>gemini-2.5-flash</code>. A key saved here is used first, so this preview works before deploy.</p>
+      <p class="muted">Your study data stays in this browser. AI features run securely through the server — no API key required.</p>
       <div class="drawer-section">
         <span class="label">Voice Read-Aloud (Offline)</span>
         ${state.tts.supported ? `
@@ -1868,7 +1840,7 @@ function exportBackup() {
   link.download = `medbloom-backup-${new Date().toISOString().slice(0, 10)}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  toast('Backup downloaded. Your API key stays on this device.');
+  toast('Backup downloaded.');
 }
 
 function restoreBackup(text) {
@@ -1888,7 +1860,6 @@ function restoreBackup(text) {
   const next = repair({
     examDate: data.examDate ?? data.data?.examDate ?? '',
     lastSubjectId: data.lastSubjectId ?? data.data?.lastSubjectId ?? '',
-    geminiKey: state.data.geminiKey,
     semesters
   });
   state.data.semesters = next.semesters;
@@ -1966,7 +1937,6 @@ function onClick(event) {
   }
   if (action === 'open-settings') {
     state.drawer = true;
-    state.keyDraft = state.data.geminiKey || '';
     render();
     return;
   }
@@ -2347,37 +2317,9 @@ function onClick(event) {
     document.getElementById('restoreInput').click();
     return;
   }
-  if (action === 'save-key') {
-    state.data.geminiKey = (document.getElementById('geminiKey')?.value || '').trim();
-    state.keyDraft = state.data.geminiKey;
-    save();
-    toast(state.data.geminiKey ? 'Gemini key saved on this device.' : 'Key cleared.');
-    return;
-  }
-  if (action === 'test-key') {
-    testKey();
-    return;
-  }
-  if (action === 'toggle-key') {
-    const input = document.getElementById('geminiKey');
-    if (!input) return;
-    input.type = input.type === 'password' ? 'text' : 'password';
-    element.textContent = input.type === 'password' ? 'Show' : 'Hide';
-    return;
-  }
-  if (action === 'clear-key') {
-    state.data.geminiKey = '';
-    state.keyDraft = '';
-    save();
-    render();
-    toast('Gemini key removed from this device.');
-    return;
-  }
   if (action === 'reset-data') {
-    if (!window.confirm('Erase all semesters and restore the starter subject? Your API key is kept.')) return;
-    const key = state.data.geminiKey;
+    if (!window.confirm('Erase all semesters and restore the starter subject?')) return;
     state.data = defaultData();
-    state.data.geminiKey = key;
     save();
     state.drawer = false;
     toast('Starter semester restored.');
@@ -2472,26 +2414,6 @@ function onInput(event) {
   if (target.id === 'newName') state.upload.newName = target.value;
   if (target.id === 'importCode') state.importCode = target.value;
   if (target.id === 'importName') state.importName = target.value;
-  if (target.id === 'geminiKey') state.keyDraft = target.value;
-}
-
-async function testKey() {
-  const value = (document.getElementById('geminiKey')?.value || '').trim();
-  if (!value) {
-    toast('Paste a Gemini API key first.');
-    return;
-  }
-  state.data.geminiKey = value;
-  state.keyDraft = value;
-  save();
-  toast('Checking Gemini key…');
-  try {
-    const json = await geminiJson('Return JSON {"ok":true} only.');
-    if (json && (json.ok === true || json.ok === 'true')) toast('Gemini key works.');
-    else toast('Gemini replied, but not in the expected shape. Generation may still work.');
-  } catch (err) {
-    toast(friendlyAiError(err));
-  }
 }
 
 function bind() {
